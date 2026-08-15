@@ -7,7 +7,10 @@ import numpy as np
 import streamlit as st
 import xarray as xr
 import pandas as pd
-
+import geopandas as gpd
+from matplotlib.path import Path as MplPath
+from matplotlib.patches import PathPatch
+from shapely.geometry import MultiPolygon
 # Major cities in Uttar Pradesh
 UP_CITIES = {
     "Lucknow":    (26.8467, 80.9462),
@@ -64,7 +67,7 @@ DATASET = Path("data/processed/climate_up_compressed.nc")
 def download_dataset():
     DATASET.parent.mkdir(parents=True, exist_ok=True)
 
-    file_id = "1jqMmwyXjB0gxQpMvNdOx283-YrKJo9dq"
+    file_id = "1Fr2ON1SZyqQd1Hzr1K-Ia0aNqjJW-Ol8"
 
     gdown.download(
         id=file_id,
@@ -104,7 +107,45 @@ def add_up_cities(ax):
             ),
             zorder=21,
         )
+BOUNDARY_FILE = Path("data/raw/shapefiles/UP_Boundary/UP_Boundary.shp")
 
+
+@st.cache_data
+def load_boundary():
+    return gpd.read_file(BOUNDARY_FILE).to_crs("EPSG:4326")
+
+
+def _geom_to_mpl_path(geom):
+    verts, codes = [], []
+
+    def add_ring(ring):
+        coords = list(ring.coords)
+        verts.extend(coords)
+        codes.append(MplPath.MOVETO)
+        codes.extend([MplPath.LINETO] * (len(coords) - 2))
+        codes.append(MplPath.CLOSEPOLY)
+
+    polys = geom.geoms if isinstance(geom, MultiPolygon) else [geom]
+    for poly in polys:
+        add_ring(poly.exterior)
+        for hole in poly.interiors:
+            add_ring(hole)
+    return MplPath(verts, codes)
+
+
+def clip_to_boundary(artist, ax, boundary_gdf, draw_border=True):
+    """Clip a pcolormesh (or similar) artist to the UP boundary."""
+    geom = boundary_gdf.unary_union
+    path = _geom_to_mpl_path(geom)
+    patch = PathPatch(path, transform=ax.transData,
+                      facecolor="none", edgecolor="none")
+    ax.add_patch(patch)
+    artist.set_clip_path(patch)
+
+    if draw_border:
+        boundary_gdf.boundary.plot(
+            ax=ax, edgecolor="white", linewidth=1.0, zorder=15,
+        )
 st.set_page_config(
     page_title="Data Explorer",
     layout="wide"
@@ -131,7 +172,7 @@ def load_dataset():
     return xr.open_dataset(DATASET)
 
 ds = load_dataset()
-
+up_boundary = load_boundary()
 variables = sorted(list(ds.data_vars))
 
 # --------------------------------------------------
@@ -355,6 +396,7 @@ with map_tab:
             vmin=vmin,
             vmax=vmax,
         )
+        clip_to_boundary(im, ax, up_boundary)
         ax.set_xlim(75.8, 85.7)
         ax.set_ylim(23.2, 31.0)
         ax.set_xlabel("Longitude (°E)", color="white")
@@ -772,7 +814,7 @@ if show_stats:
                         vmin=s_vmin,
                         vmax=s_vmax,
                     )
-
+                    clip_to_boundary(im, ax, up_boundary)
                     ax.set_xlim(75.8, 85.7)
                     ax.set_ylim(23.2, 31.0)
                     ax.set_xlabel("Longitude (°E)", color="white")

@@ -238,13 +238,13 @@ Made with ❤️ by Team 'A' Game
 # import matplotlib.colors as mcolors
 # from streamlit_folium import st_folium
 
-# DATASET = Path("data/processed/climate_up_clip.nc")
+# DATASET = Path("data/processed/climate_up_compressed.nc")
 
 # def download_dataset():
 #     DATASET.parent.mkdir(parents=True, exist_ok=True)
 
 #     gdown.download(
-#         id="1sZeQ45vGjq-7xx1RfLeoBDg_ZQqHmSWT",
+#         id="1jqMmwyXjB0gxQpMvNdOx283-YrKJo9dq",
 #         output=str(DATASET),
 #         quiet=False,
 #     )

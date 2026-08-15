@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import timedelta
 
 from matplotlib.ticker import ScalarFormatter
 
@@ -10,29 +11,69 @@ import streamlit as st
 import torch
 import xarray as xr
 import gdown
-import branca.colormap as cm
 
+from climate_twin.data.shape_loader import ShapeLoader
 from climate_twin.forecasting.recursive_forecast import RecursiveForecaster
 from climate_twin.models.convlstm import ConvLSTM
 from climate_twin.preprocessing.normalize import ClimateNormalizer
 from climate_twin.preprocessing.split import TimeSeriesSplit
 from climate_twin.ml.dataset import ClimateTorchDataset
-from climate_twin.applications.flood import compute_flood_risk
-from climate_twin.applications.drought import compute_drought
+from matplotlib.path import Path as MplPath
+from matplotlib.patches import PathPatch
+from shapely.geometry import MultiPolygon
+
+
+def _geom_to_mpl_path(geom):
+    """Convert a shapely (Multi)Polygon to a matplotlib Path, holes included."""
+    verts, codes = [], []
+
+    def add_ring(ring):
+        coords = list(ring.coords)
+        verts.extend(coords)
+        codes.append(MplPath.MOVETO)
+        codes.extend([MplPath.LINETO] * (len(coords) - 2))
+        codes.append(MplPath.CLOSEPOLY)
+
+    polys = geom.geoms if isinstance(geom, MultiPolygon) else [geom]
+    for poly in polys:
+        add_ring(poly.exterior)
+        for hole in poly.interiors:
+            add_ring(hole)
+
+    return MplPath(verts, codes)
+
+
+def clip_to_boundary(artist, ax, boundary_gdf):
+    """
+    Clip a matplotlib artist (e.g. QuadMesh from pcolormesh) to a
+    GeoDataFrame boundary. Slices through pixels at the border.
+    """
+    boundary_gdf = boundary_gdf.to_crs("EPSG:4326")
+    geom = boundary_gdf.unary_union   # merge all features into one shape
+    path = _geom_to_mpl_path(geom)
+    patch = PathPatch(path, transform=ax.transData, facecolor="none",
+                      edgecolor="none")
+    ax.add_patch(patch)
+    artist.set_clip_path(patch)
 
 up = gpd.read_file("data/raw/shapefiles/UP_Boundary/UP_Boundary.shp")
 up = up.to_crs(epsg=4326)
+
 DATASET = Path("data/processed/climate_up_compressed.nc")
+
+BOUNDARY_FILE = Path("data/raw/shapefiles/UP_Boundary/UP_Boundary.shp")
+
 def download_dataset():
     DATASET.parent.mkdir(parents=True, exist_ok=True)
 
-    file_id = "11jqMmwyXjB0gxQpMvNdOx283-YrKJo9dq"
+    file_id = "11Fr2ON1SZyqQd1Hzr1K-Ia0aNqjJW-Ol8"
 
     gdown.download(
         id=file_id,
         output=str(DATASET),
         quiet=False
     )
+
 
 # Major cities in Uttar Pradesh
 UP_CITIES = {
@@ -50,9 +91,10 @@ UP_CITIES = {
 # Configuration
 # ---------------------------------------------------------
 
+
 def add_up_cities(ax):
     """
-    Add major Uttar Pradesh cities to any Cartopy axis.
+    Add major Uttar Pradesh cities to any axis.
     """
 
     for city, (lat, lon) in UP_CITIES.items():
@@ -83,24 +125,19 @@ def add_up_cities(ax):
             zorder=21,
         )
 
+
 MODEL = Path("models/convlstm_up_best.pth")
 
 WINDOW_SIZE = 30
 
 MC_SAMPLES = 30
 
+# Checkpoint was trained on these 3 features. Do not extend
+# without retraining, or the state_dict will not load.
 FEATURES = [
     "rainfall",
     "tmax",
     "tmin",
-    "temp_mean",
-    "temp_range",
-    "rain_7day",
-    "rain_30day",
-    "month",
-    "season",
-    "dayofyear",
-    "rain_anomaly",
 ]
 
 DEVICE = torch.device(
@@ -130,11 +167,12 @@ Monte Carlo Dropout.
 # Model
 # ---------------------------------------------------------
 
+
 @st.cache_resource
 def load_model():
 
     model = ConvLSTM(
-        input_channels=len(FEATURES),
+        input_channels=3,
         hidden_channels=8,
         output_channels=1
     )
@@ -144,32 +182,29 @@ def load_model():
         map_location=DEVICE
     )
 
-    if "model_state_dict" in checkpoint:
-
-        model.load_state_dict(
-            checkpoint["model_state_dict"]
-        )
-
+    if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint:
+        model.load_state_dict(checkpoint["model_state_dict"])
     else:
-
-        model.load_state_dict(
-            checkpoint
-        )
+        model.load_state_dict(checkpoint)
 
     model.to(DEVICE)
 
     return model
 
+
 # ---------------------------------------------------------
 # Dataset
 # ---------------------------------------------------------
+
 
 @st.cache_data
 def load_dataset():
     if not DATASET.exists():
         with st.spinner("Downloading dataset..."):
             download_dataset()
+
     ds = xr.open_dataset(DATASET)
+
     splitter = TimeSeriesSplit()
 
     train, valid, test = splitter.split(ds)
@@ -196,28 +231,28 @@ def load_dataset():
 
     return dataset, forecast_dates, test, normalizer
 
+
 model = load_model()
 
 dataset, forecast_dates, test_ds, normalizer = load_dataset()
 lat = test_ds.lat.values
 lon = test_ds.lon.values
+
 # ---------------------------------------------------------
 # Monte Carlo Dropout
 # ---------------------------------------------------------
+
 
 def mc_predict(model, sequence, days, samples=MC_SAMPLES):
 
     model.eval()
 
+    # Keep dropout active during inference for MC estimation
     for m in model.modules():
         if isinstance(m, torch.nn.Dropout):
             m.train()
 
     predictions = []
-
-    for m in model.modules():
-        if isinstance(m, torch.nn.Dropout):
-            m.train()
 
     with torch.no_grad():
 
@@ -244,103 +279,84 @@ def mc_predict(model, sequence, days, samples=MC_SAMPLES):
         (np.nanstd(mean_prediction) + 1e-6)
     )
     confidence = np.clip(confidence, 0, 100)
+
     return mean_prediction, uncertainty, confidence
 
-STREAMLIT_BG = (17/255, 24/255, 39/255, 0.35)
 
-def plot_map(data, title, cmap, vmin=None, vmax=None, center=None, label="", export=False, filename="map.png"):
+STREAMLIT_BG = (17/255, 24/255, 39/255, 0.35)
+up = ShapeLoader().load(BOUNDARY_FILE)
+def plot_map(
+    data,
+    title,
+    cmap,
+    vmin=None,
+    vmax=None,
+    center=None,
+    label="",
+    export=False,
+    filename="map.png",
+    boundary=None,          # <-- new: GeoDataFrame of UP boundary
+    draw_border=True,       # <-- new: outline the state
+):
 
     data = np.ma.masked_invalid(data)
 
     if isinstance(cmap, str):
         cmap = plt.get_cmap(cmap).copy()
-
     cmap.set_bad(STREAMLIT_BG)
-    fig, ax = plt.subplots(
-        figsize=(6, 5),
-        facecolor=STREAMLIT_BG
-    )
 
+    fig, ax = plt.subplots(figsize=(6, 5), facecolor=STREAMLIT_BG)
     ax.set_facecolor(STREAMLIT_BG)
 
     if center is None:
-        im = ax.pcolormesh(
-            lon,
-            lat,
-            data,
-            cmap=cmap,
-            shading="auto",
-            vmin=vmin,
-            vmax=vmax
-        )
+        im = ax.pcolormesh(lon, lat, data, cmap=cmap, shading="auto",
+                           vmin=vmin, vmax=vmax)
     else:
         limit = max(abs(vmin), abs(vmax))
+        im = ax.pcolormesh(lon, lat, data, cmap=cmap, shading="auto",
+                           vmin=-limit, vmax=limit)
 
-        im = ax.pcolormesh(
-            lon,
-            lat,
-            data,
-            cmap=cmap,
-            shading="auto",
-            vmin=-limit,
-            vmax=limit,
-        )
+    # --- NEW: clip pixels to the UP boundary ---
+    if boundary is not None:
+        clip_to_boundary(im, ax, boundary)
+        if draw_border:
+            boundary.to_crs("EPSG:4326").boundary.plot(
+                ax=ax, edgecolor="white", linewidth=1.0, zorder=5,
+            )
+
     add_up_cities(ax)
+
     ax.set_title(title, color="white", fontsize=14)
     ax.set_xlim(75.8, 85.7)
     ax.set_ylim(23.2, 31.0)
     ax.set_xlabel("Longitude", color="white", fontsize=11)
     ax.set_ylabel("Latitude", color="white", fontsize=11)
-
-    ax.tick_params(
-        colors="white",
-        labelsize=10
-    )
-
+    ax.tick_params(colors="white", labelsize=10)
     for spine in ax.spines.values():
         spine.set_visible(False)
 
-    cbar = plt.colorbar(
-        im,
-        ax=ax,
-        fraction=0.045,
-        pad=0.04
-    )
-
+    cbar = plt.colorbar(im, ax=ax, fraction=0.045, pad=0.04)
     formatter = ScalarFormatter(useMathText=False)
     formatter.set_scientific(False)
     formatter.set_useOffset(False)
-
     cbar.ax.yaxis.set_major_formatter(formatter)
     cbar.ax.yaxis.get_offset_text().set_visible(False)
-
     cbar.update_ticks()
-
     cbar.ax.tick_params(colors="white")
     cbar.set_label(label, color="white")
 
     fig.tight_layout()
+
     if export:
-
         import io
-
         buf = io.BytesIO()
-
-        fig.savefig(
-            buf,
-            format="png",
-            dpi=300,
-            bbox_inches="tight"
-        )
-
-        st.download_button(
-            "Download Map",
-            data=buf.getvalue(),
-            file_name=filename,
-            mime="image/png"
-        )
+        fig.savefig(buf, format="png", dpi=300, bbox_inches="tight")
+        st.download_button("Download Map", data=buf.getvalue(),
+                           file_name=filename, mime="image/png")
 
     return fig
+
+
 # ---------------------------------------------------------
 # Forecast Settings
 # ---------------------------------------------------------
@@ -496,13 +512,15 @@ uncertainty = np.ma.masked_where(~valid_mask, uncertainty)
 # ---------------------------------------------------------
 # Forecast Summary
 # ---------------------------------------------------------
-from datetime import timedelta
 
 predicted_date = selected_date + timedelta(days=forecast_day - 1)
+
 st.subheader("Forecast Summary")
 
 c1, c2, c3, c4, c5, c6 = st.columns(6)
+
 p = normalizer.inverse_transform_array(prediction, "rainfall")
+
 c1.metric(
     "Forecast Date",
     str(selected_date)
@@ -536,8 +554,6 @@ c6.metric(
 cmap = plt.cm.Blues.copy()
 cmap.set_bad(STREAMLIT_BG)
 
-cmap.set_bad(color=STREAMLIT_BG)
-
 # ---------------------------------------------------------
 # Prediction Maps
 # ---------------------------------------------------------
@@ -557,8 +573,11 @@ vmax = max(
 # ---------------------------------------------------------
 # Ground Truth
 # ---------------------------------------------------------
+
 st.title("Climate Forecast")
+
 col1, col2 = st.columns(2)
+
 with col1:
     st.subheader(f"Ground Truth (Day {forecast_day})")
     fig = plot_map(
@@ -569,13 +588,15 @@ with col1:
         vmax=vmax,
         label="mm/day",
         export=True,
-        filename=f"truth_date_{forecast_day}.png"
+        filename=f"truth_date_{forecast_day}.png",
+        boundary=up
     )
     st.pyplot(fig)
-    
+
 # ---------------------------------------------------------
 # Mean Prediction
 # ---------------------------------------------------------
+
 with col2:
     st.subheader(f"Prediction (Day {forecast_day})")
     fig = plot_map(
@@ -586,17 +607,23 @@ with col2:
         vmax=vmax,
         label="mm/day",
         export=True,
-        filename=f"prediction_day_{predicted_date}.png"
+        filename=f"prediction_day_{predicted_date}.png",
+        boundary=up
     )
     st.pyplot(fig)
+
 # ---------------------------------------------------------
 # Error & Uncertainty
 # ---------------------------------------------------------
+
 st.divider()
+
 col3, col4 = st.columns(2)
+
 # ---------------------------------------------------------
 # Error Map
 # ---------------------------------------------------------
+
 with col3:
     st.subheader("Prediction Error")
     limit = np.nanmax(np.abs(difference))
@@ -608,12 +635,15 @@ with col3:
         vmax=limit,
         label="mm/day",
         export=True,
-        filename=f"prediction_error_{predicted_date}.png"
+        filename=f"prediction_error_{predicted_date}.png",
+        boundary=up
     )
     st.pyplot(fig)
+
 # ---------------------------------------------------------
 # Uncertainty
 # ---------------------------------------------------------
+
 with col4:
     st.subheader("Prediction Uncertainty")
     fig = plot_map(
@@ -624,10 +654,10 @@ with col4:
         vmax=np.nanmax(uncertainty),
         label="Std. Dev.",
         export=True,
-        filename=f"uncertainty_day_{predicted_date}.png"
+        filename=f"uncertainty_day_{predicted_date}.png",
+        boundary=up
     )
     st.pyplot(fig)
-
 
 # ---------------------------------------------------------
 # Evaluation Metrics
@@ -685,7 +715,7 @@ st.divider()
 
 st.subheader("Prediction Distribution")
 
-fig, ax = plt.subplots(figsize=(8,4), facecolor=STREAMLIT_BG)
+fig, ax = plt.subplots(figsize=(8, 4), facecolor=STREAMLIT_BG)
 
 fig.patch.set_facecolor(STREAMLIT_BG)
 ax.set_facecolor(STREAMLIT_BG)
@@ -697,7 +727,6 @@ ax.hist(
     color="#4C9BE8"
 )
 
-# White title and labels
 ax.set_title(
     "Distribution of Predicted Rainfall",
     color="white",
@@ -716,18 +745,15 @@ ax.set_ylabel(
     fontsize=12
 )
 
-# White tick labels
 ax.tick_params(
     axis="both",
     colors="white",
     labelsize=11
 )
 
-# White spines
 for spine in ax.spines.values():
     spine.set_color("white")
 
-# Light grid
 ax.grid(
     alpha=0.25,
     color="white"
@@ -770,18 +796,17 @@ st.success(
     f"""
 ### Forecast Summary
 
-• Expected rainfall: **{rainfall_level}**
+- Expected rainfall: **{rainfall_level}**
 
-• Average predicted rainfall: **{prediction.mean():.2f}**
+- Average predicted rainfall: **{prediction.mean():.2f}**
 
-• Model confidence: **{confidence_level} ({confidence:.1f}%)**
+- Model confidence: **{confidence_level} ({confidence:.1f}%)**
 
-• RMSE: **{rmse:.4f}**
+- RMSE: **{rmse:.4f}**
 
-• MAE: **{mae:.4f}**
+- MAE: **{mae:.4f}**
 """
 )
-
 
 # ---------------------------------------------------------
 # What do the maps mean?

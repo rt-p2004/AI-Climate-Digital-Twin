@@ -1,6 +1,5 @@
 from climate_twin.data.imd_base import IMDBaseLoader
 
-import numpy as np
 
 class TemperatureLoader(IMDBaseLoader):
 
@@ -9,10 +8,8 @@ class TemperatureLoader(IMDBaseLoader):
         super().__init__()
 
     def handle_missing(self, data):
-
-        data = data.where(data != 99.9)
-
-        return data.interpolate_na(
-            dim="time",
-            method="linear"
-        )
+        # IMD temperature uses 99.9 as the fill value. Compare with a
+        # threshold, not equality, so float rounding (e.g. 99.90000153
+        # from float32 storage) doesn't leak sentinels through.
+        # Temporal interpolation is applied centrally after concat.
+        return data.where(data < 99)

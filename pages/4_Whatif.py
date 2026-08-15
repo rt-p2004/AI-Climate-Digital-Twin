@@ -15,11 +15,14 @@ from climate_twin.preprocessing.normalize import ClimateNormalizer
 from climate_twin.preprocessing.split import TimeSeriesSplit
 from climate_twin.ml.dataset import ClimateTorchDataset
 from climate_twin.forecasting.recursive_forecast import RecursiveForecaster
-
+import geopandas as gpd
+from matplotlib.path import Path as MplPath
+from matplotlib.patches import PathPatch
+from shapely.geometry import MultiPolygon
 # ----------------------------------------------------
 # Configuration
 # ----------------------------------------------------
-
+BOUNDARY_FILE = Path("data/raw/shapefiles/UP_Boundary/UP_Boundary.shp")
 DATASET = Path("data/processed/climate_up_compressed.nc")
 
 MODEL = "models/convlstm_up_best.pth"
@@ -83,9 +86,42 @@ UP_CITIES = {
     "Jhansi":     (25.4484, 78.5685),
 }
 
+def _geom_to_mpl_path(geom):
+    """Convert a shapely (Multi)Polygon to a matplotlib Path, holes included."""
+    verts, codes = [], []
+
+    def add_ring(ring):
+        coords = list(ring.coords)
+        verts.extend(coords)
+        codes.append(MplPath.MOVETO)
+        codes.extend([MplPath.LINETO] * (len(coords) - 2))
+        codes.append(MplPath.CLOSEPOLY)
+
+    polys = geom.geoms if isinstance(geom, MultiPolygon) else [geom]
+    for poly in polys:
+        add_ring(poly.exterior)
+        for hole in poly.interiors:
+            add_ring(hole)
+    return MplPath(verts, codes)
+
+
+def clip_to_boundary(artist, ax, boundary_gdf, draw_border=True):
+    """Clip a pcolormesh artist to the UP boundary, slicing through pixels."""
+    geom = boundary_gdf.unary_union
+    path = _geom_to_mpl_path(geom)
+    patch = PathPatch(path, transform=ax.transData,
+                      facecolor="none", edgecolor="none")
+    ax.add_patch(patch)
+    artist.set_clip_path(patch)
+
+    if draw_border:
+        boundary_gdf.boundary.plot(
+            ax=ax, edgecolor="white", linewidth=1.0, zorder=15,
+        )
+
 def download_dataset():
     DATASET.parent.mkdir(parents=True, exist_ok=True)
-    file_id = "11jqMmwyXjB0gxQpMvNdOx283-YrKJo9dq"
+    file_id = "11Fr2ON1SZyqQd1Hzr1K-Ia0aNqjJW-Ol8"
     gdown.download(id=file_id, output=str(DATASET), quiet=False)
 
 def add_up_cities(ax):
@@ -133,7 +169,9 @@ def load_model():
     model.eval()
     return model
 
-
+@st.cache_resource
+def load_boundary():
+    return gpd.read_file(BOUNDARY_FILE).to_crs("EPSG:4326")
 # ----------------------------------------------------
 # Load Dataset
 # ----------------------------------------------------
@@ -634,6 +672,7 @@ def plot_map(
     data, title, cmap,
     vmin=None, vmax=None, center=None,
     label="", export=False, filename="map.png",
+    boundary=None, draw_border=True,
 ):
     data = np.ma.masked_invalid(data)
 
@@ -657,6 +696,10 @@ def plot_map(
             lon, lat, data, cmap=cmap,
             shading="auto", vmin=-limit, vmax=limit,
         )
+
+    # Clip pixels to the UP boundary before drawing overlays.
+    if boundary is not None:
+        clip_to_boundary(im, ax, boundary, draw_border=draw_border)
 
     add_up_cities(ax)
     ax.set_title(title, color="white", fontsize=14)
@@ -692,12 +735,13 @@ def plot_map(
         )
     return fig
 
-
+up_boundary = load_boundary()
 def render_map(**kwargs):
+    # Default every map to UP-clipped unless the caller explicitly opts out.
+    kwargs.setdefault("boundary", up_boundary)
     fig = plot_map(**kwargs)
     st.pyplot(fig)
     plt.close(fig)
-
 
 def sym_limit(masked_array, floor=1.0):
     if not np.any(~masked_array.mask):

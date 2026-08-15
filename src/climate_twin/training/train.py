@@ -29,7 +29,7 @@ def main():
     def download_dataset():
         DATASET.parent.mkdir(parents=True, exist_ok=True)
 
-        file_id = "1jqMmwyXjB0gxQpMvNdOx283-YrKJo9dq"
+        file_id = "1Fr2ON1SZyqQd1Hzr1K-Ia0aNqjJW-Ol8"
 
         gdown.download(
             id=file_id,
@@ -55,6 +55,7 @@ def main():
         "rain_7day",
         "rain_30day",
         "month",
+        "season",
         "dayofyear",
         "rain_anomaly",
     ]
@@ -67,6 +68,9 @@ def main():
         "temp_range",
         "rain_7day",
         "rain_30day",
+        "month",
+        "season",
+        "dayofyear",
         "rain_anomaly",
     ]
 

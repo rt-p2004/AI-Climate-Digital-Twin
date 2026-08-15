@@ -1,16 +1,11 @@
 from climate_twin.data.imd_base import IMDBaseLoader
 
-import numpy as np
 
 class RainfallLoader(IMDBaseLoader):
 
     VARIABLE_NAME = "rainfall"
 
     def handle_missing(self, data):
-
-        data = data.where(data > -900)
-
-        return data.interpolate_na(
-            dim="time",
-            method="linear"
-        )
+        # IMD rainfall uses -999.0 as the fill value.
+        # Temporal interpolation is applied centrally after concat.
+        return data.where(data > -900)

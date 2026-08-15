@@ -1,0 +1,344 @@
+/* ==========================================================
+   AGNI Climate Digital Twin Theme
+   ========================================================== */
+
+/* --------------------------
+   Main App
+--------------------------- */
+
+.stApp {
+    background: #0E1117;
+    color: #FFFFFF;
+}
+
+/* Hide Streamlit menu/footer */
+
+#MainMenu,
+footer,
+header {
+    visibility: hidden;
+}
+
+/* --------------------------
+   Typography
+--------------------------- */
+
+h1 {
+    color: white;
+    font-weight: 700;
+}
+
+h2 {
+    color: white;
+    font-weight: 600;
+}
+
+h3 {
+    color: #E5E7EB;
+    font-weight: 600;
+}
+
+p,
+label,
+span {
+    color: #D1D5DB;
+}
+
+/* --------------------------
+   Metric Cards
+--------------------------- */
+
+div[data-testid="stMetric"] {
+    background: #1A1D24;
+    border: 1px solid #2C313A;
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: 0 5px 18px rgba(0,0,0,0.35);
+    transition: 0.25s;
+}
+
+div[data-testid="stMetric"]:hover {
+    transform: translateY(-3px);
+    border-color: #00C2FF;
+}
+
+div[data-testid="stMetricValue"] {
+    color: white;
+    font-size: 32px;
+    font-weight: 700;
+}
+
+div[data-testid="stMetricLabel"] {
+    color: #AEB6BF;
+}
+
+/* --------------------------
+   Buttons
+--------------------------- */
+
+.stButton > button {
+
+    width: 100%;
+
+    background: linear-gradient(
+        135deg,
+        #00C2FF,
+        #2563EB
+    );
+
+    color: white;
+
+    border: none;
+
+    border-radius: 12px;
+
+    font-weight: 600;
+
+    height: 3rem;
+
+    transition: 0.25s;
+}
+
+.stButton > button:hover {
+
+    transform: scale(1.02);
+
+    background: linear-gradient(
+        135deg,
+        #009DFF,
+        #1D4ED8
+    );
+
+    box-shadow: 0 8px 18px rgba(0,194,255,.35);
+}
+
+/* --------------------------
+   Tabs
+--------------------------- */
+
+button[data-baseweb="tab"] {
+
+    background: #1A1D24;
+
+    color: white;
+
+    border-radius: 12px 12px 0 0;
+
+    padding: 12px 24px;
+
+    margin-right: 5px;
+
+    border: none;
+
+    font-weight: 600;
+
+    transition: .2s;
+}
+
+button[data-baseweb="tab"]:hover {
+
+    background: #232933;
+}
+
+button[data-baseweb="tab"][aria-selected="true"] {
+
+    background: linear-gradient(
+        135deg,
+        #00C2FF,
+        #2563EB
+    );
+
+    color: white;
+}
+
+/* --------------------------
+   Sliders
+--------------------------- */
+
+div[data-baseweb="slider"] {
+
+    padding-top: 8px;
+}
+
+div[data-baseweb="slider"] > div > div {
+
+    color: #00C2FF;
+}
+
+/* --------------------------
+   Select Boxes
+--------------------------- */
+
+div[data-baseweb="select"] {
+
+    background: #1A1D24;
+
+    border-radius: 10px;
+}
+
+/* --------------------------
+   Date Picker
+--------------------------- */
+
+div[data-testid="stDateInput"] {
+
+    background: #1A1D24;
+
+    border-radius: 10px;
+}
+
+/* --------------------------
+   Expanders
+--------------------------- */
+
+details {
+
+    background: #1A1D24;
+
+    border-radius: 12px;
+
+    border: 1px solid #2C313A;
+
+    padding: 8px;
+}
+
+/* --------------------------
+   Info / Success / Warning
+--------------------------- */
+
+div[data-testid="stAlert"] {
+
+    border-radius: 12px;
+
+    border: none;
+}
+
+/* --------------------------
+   Containers
+--------------------------- */
+
+div[data-testid="stVerticalBlock"] {
+
+    gap: 1rem;
+}
+
+/* --------------------------
+   Horizontal Rule
+--------------------------- */
+
+hr {
+
+    border: none;
+
+    border-top: 1px solid #2C313A;
+}
+
+/* --------------------------
+   Scrollbar
+--------------------------- */
+
+::-webkit-scrollbar {
+
+    width: 10px;
+}
+
+::-webkit-scrollbar-track {
+
+    background: #121821;
+}
+
+::-webkit-scrollbar-thumb {
+
+    background: #00C2FF;
+
+    border-radius: 8px;
+}
+
+/* --------------------------
+   Floating ASTRAA Button
+--------------------------- */
+
+.floating-chat-btn {
+
+    position: fixed;
+
+    bottom: 24px;
+
+    right: 24px;
+
+    width: 70px;
+
+    height: 70px;
+
+    border-radius: 50%;
+
+    background: linear-gradient(
+        135deg,
+        #00C2FF,
+        #2563EB
+    );
+
+    display: flex;
+
+    justify-content: center;
+
+    align-items: center;
+
+    font-size: 32px;
+
+    color: white;
+
+    cursor: pointer;
+
+    box-shadow: 0 8px 22px rgba(0,194,255,.45);
+
+    z-index: 999999;
+
+    transition: .25s;
+}
+
+.floating-chat-btn:hover {
+
+    transform: scale(1.08);
+
+    box-shadow: 0 12px 28px rgba(0,194,255,.55);
+}
+
+/* --------------------------
+   Sidebar
+--------------------------- */
+
+section[data-testid="stSidebar"] {
+
+    background: #111827;
+}
+
+/* --------------------------
+   Dataframes
+--------------------------- */
+
+thead tr th {
+
+    background: #1F2937 !important;
+
+    color: white !important;
+}
+
+tbody tr {
+
+    background: #111827;
+}
+
+tbody tr:hover {
+
+    background: #1E293B;
+}
+
+/* --------------------------
+   Images
+--------------------------- */
+
+img {
+
+    border-radius: 12px;
+}
